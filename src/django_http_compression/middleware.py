@@ -123,7 +123,7 @@ class HttpCompressionMiddleware:
             multipart/bag |
             multipart/mixed |
             text/.*
-        )
+        )$
     """,
         re.VERBOSE | re.IGNORECASE,
     )
@@ -165,10 +165,12 @@ class HttpCompressionMiddleware:
 
     def maybe_compress(self, request: HttpRequest, response: HttpResponseBase) -> None:
         # Responses with these statuses can't have content, so compressing would
-        # add a body:
-        # https://www.rfc-editor.org/rfc/rfc9110#section-6.4.1-8
+        # add a body.
+        # 1xx, 204, and 304: https://www.rfc-editor.org/rfc/rfc9110#section-6.4.1-8
+        # 205: https://www.rfc-editor.org/rfc/rfc9110#section-15.3.6
         if response.status_code < 200 or response.status_code in (
             HTTPStatus.NO_CONTENT,
+            HTTPStatus.RESET_CONTENT,
             HTTPStatus.NOT_MODIFIED,
         ):
             # A 304 must have the Vary header that the 200 response would
