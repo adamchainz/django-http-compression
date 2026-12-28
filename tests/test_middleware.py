@@ -758,6 +758,7 @@ class HttpCompressionMiddlewareTests(ParametrizedTestCase, SimpleTestCase):
             (HTTPStatus.CONTINUE,),
             (HTTPStatus.EARLY_HINTS,),
             (HTTPStatus.NO_CONTENT,),
+            (HTTPStatus.RESET_CONTENT,),
             (HTTPStatus.NOT_MODIFIED,),
         ],
     )
@@ -785,6 +786,7 @@ class HttpCompressionMiddlewareTests(ParametrizedTestCase, SimpleTestCase):
             (HTTPStatus.CONTINUE,),
             (HTTPStatus.EARLY_HINTS,),
             (HTTPStatus.NO_CONTENT,),
+            (HTTPStatus.RESET_CONTENT,),
             (HTTPStatus.NOT_MODIFIED,),
         ],
     )
@@ -809,6 +811,7 @@ class HttpCompressionMiddlewareTests(ParametrizedTestCase, SimpleTestCase):
         "status",
         [
             (HTTPStatus.NO_CONTENT,),
+            (HTTPStatus.RESET_CONTENT,),
             (HTTPStatus.NOT_MODIFIED,),
         ],
     )
@@ -972,10 +975,14 @@ class HttpCompressionMiddlewareTests(ParametrizedTestCase, SimpleTestCase):
             ("image/jpeg", False),
             ("image/png", False),
             ("video/mp4", False),
-            # Prefix matches, as in Caddy
-            ("application/font-sfnt", True),
-            ("application/json-seq", True),
-            ("application/xml-dtd", True),
+            # A shared prefix is not a match.
+            ("application/font-sfnt", False),
+            ("application/json-seq", False),
+            ("application/jsonp", False),
+            ("application/xhtml+xmlfoo", False),
+            ("application/xml-dtd", False),
+            # application/graphql is not application/graphql+json.
+            ("application/graphql", False),
             # Legacy WOFF types
             ("application/font-woff", False),
             ("application/font-woff2", False),
@@ -984,6 +991,35 @@ class HttpCompressionMiddlewareTests(ParametrizedTestCase, SimpleTestCase):
     def test_content_type_re(self, content_type: str, expected: bool) -> None:
         match = HttpCompressionMiddleware.content_type_re.match(content_type)
         assert bool(match) == expected
+
+    @parametrize(
+        "content_type,compressed",
+        [
+            ("application/json", True),
+            ("application/json; charset=utf-8", True),
+            ("application/json-seq", False),
+            ("application/jsonp", False),
+            ("application/xhtml+xml", True),
+            ("application/xhtml+xmlfoo", False),
+            ("application/graphql", False),
+            ("application/graphql+json", True),
+        ],
+    )
+    def test_content_type_gzip(self, content_type: str, compressed: bool) -> None:
+        middleware = HttpCompressionMiddleware(
+            lambda request: HttpResponse(basic_html, content_type=content_type)
+        )
+        request = RequestFactory().get("/", headers={"accept-encoding": "gzip"})
+
+        response = middleware(request)
+
+        assert isinstance(response, HttpResponse)
+        if compressed:
+            assert response.headers["content-encoding"] == "gzip"
+            assert response.content.startswith(b"\x1f\x8b\x08")
+        else:
+            assert "content-encoding" not in response.headers
+            assert response.content.decode() == basic_html
 
 
 class UpstreamSourceTests(SimpleTestCase):
